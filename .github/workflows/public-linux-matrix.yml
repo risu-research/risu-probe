@@ -1,0 +1,50 @@
+name: Public Linux compatibility
+on:
+  push:
+    branches: [qualification/public-linux-matrix]
+    paths: ['.github/workflows/public-linux-matrix.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.12', '3.13']
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 8d622b792b4ae58b7157fd81ee5f95d6febcfd53
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install and test the public baseline
+        run: |
+          set -euxo pipefail
+          mkdir -p out/dependencies out/wheel
+          python -VV > out/python.txt
+          git rev-parse HEAD > out/source-commit.txt
+          python -m pip download --only-binary=:all: --no-deps -d out/dependencies PyYAML==6.0.2
+          python -m pip download --only-binary=:all: --no-deps -d out/dependencies setuptools==82.0.1 wheel==0.46.3 packaging
+          python -m pip install --no-index --find-links=out/dependencies setuptools==82.0.1 wheel==0.46.3
+          python -m pip wheel --no-deps --no-build-isolation -w out/wheel .
+          python -m venv /tmp/public-check
+          /tmp/public-check/bin/pip install --no-index --find-links=out/dependencies out/wheel/*.whl
+          /tmp/public-check/bin/pip check | tee out/pip-check.txt
+          /tmp/public-check/bin/pip freeze > out/runtime.txt
+          RISU_P6A_TEST_CLI=/tmp/public-check/bin/risu-probe /tmp/public-check/bin/python -m unittest discover -s tests -v > out/tests.txt 2>&1
+          tail -n 8 out/tests.txt
+      - name: Hash public build and dependency evidence
+        if: always()
+        run: |
+          mkdir -p out
+          (cd out && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-linux-${{ matrix.python }}
+          path: out/
+          retention-days: 7
