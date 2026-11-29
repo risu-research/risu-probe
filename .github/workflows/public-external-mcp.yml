@@ -1,0 +1,93 @@
+name: Public external MCP and Git fixtures
+on:
+  push:
+    branches: [qualification/public-external-mcp]
+    paths: ['.github/workflows/public-external-mcp.yml']
+permissions:
+  contents: read
+jobs:
+  public-fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Preserve exact upstream trees
+        run: |
+          set -euxo pipefail
+          mkdir -p out /tmp/ext
+          for spec in pallets/flask:49943b5a94413a530761350f04e896f76e8d620e django/django:c896b3e536e55ca6cf55515b236ba11cfda072b0; do
+            repo="${spec%:*}"; commit="${spec#*:}"; name="${repo##*/}"
+            git init -q "/tmp/ext/$name"
+            git -C "/tmp/ext/$name" fetch --depth=1 "https://github.com/$repo.git" "$commit"
+            test "$(git -C "/tmp/ext/$name" rev-parse FETCH_HEAD)" = "$commit"
+            git -C "/tmp/ext/$name" ls-tree -r -z FETCH_HEAD > "out/$name.tree"
+            git -C "/tmp/ext/$name" archive FETCH_HEAD | gzip -n > "out/$name.tar.gz"
+            git -C "/tmp/ext/$name" rev-parse 'FETCH_HEAD^{tree}' > "out/$name.tree-oid"
+            printf '%s %s\n' "$repo" "$commit" >> out/sources.txt
+          done
+      - name: Restore pinned official Git MCP server
+        run: |
+          set -euxo pipefail
+          git init -q /tmp/git-server
+          git -C /tmp/git-server fetch --depth=1 https://github.com/modelcontextprotocol/servers.git b502fd9fc711de7285977396db3b8a732d1c9f64
+          git -C /tmp/git-server checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/git-server hash-object src/git/src/mcp_server_git/server.py)" = 9c3b5606aaa560907ed3f45cdaa05e3262376424
+          git -C /tmp/git-server archive HEAD src/git | gzip -n > out/git-server.tar.gz
+          python -m pip install uv
+          (cd /tmp/git-server/src/git && uv sync --locked --no-dev)
+          uv pip freeze --python /tmp/git-server/src/git/.venv/bin/python > out/sdk-freeze.txt
+          /tmp/git-server/src/git/.venv/bin/python -VV > out/sdk-python.txt
+          /tmp/git-server/src/git/.venv/bin/python -c 'from git.objects.util import parse_date; assert parse_date("1767225600 +0000")[0]==1767225600'
+          mkdir -p out/sdk-wheels
+          grep -E '^[a-zA-Z0-9_.-]+==' out/sdk-freeze.txt | grep -vi '^mcp-server-git==' > out/sdk-lock.txt
+          python -m pip download --only-binary=:all: --no-deps -r out/sdk-lock.txt -d out/sdk-wheels
+      - name: Run actual Inspector on disposable source-tree fixtures
+        run: |
+          set -euxo pipefail
+          mkdir -p /tmp/inspector
+          cd /tmp/inspector
+          npm init -y
+          npm install --save-exact @modelcontextprotocol/inspector@2.17.0
+          cp package-lock.json "$GITHUB_WORKSPACE/out/inspector-lock.json"
+          node --version > "$GITHUB_WORKSPACE/out/node.txt"
+          ./node_modules/.bin/mcp-inspector --cli --help > "$GITHUB_WORKSPACE/out/inspector-help.txt"
+          cd "$GITHUB_WORKSPACE"
+          python - <<'PY'
+          import json,os,subprocess as sp,tarfile,time
+          from pathlib import Path
+          out=Path('out').resolve()
+          env=dict(os.environ,GIT_AUTHOR_NAME='Public Fixture',GIT_AUTHOR_EMAIL='fixture@example.invalid',GIT_COMMITTER_NAME='Public Fixture',GIT_COMMITTER_EMAIL='fixture@example.invalid',GIT_AUTHOR_DATE='1767225600 +0000',GIT_COMMITTER_DATE='1767225600 +0000')
+          rows=[]
+          def git(p,*a):return sp.check_output(['git','-C',str(p),*a],env=env).strip().decode()
+          for name in ('flask','django'):
+              p=Path('/tmp')/('fixture-'+name);p.mkdir()
+              with tarfile.open(out/(name+'.tar.gz')) as z:z.extractall(p,filter='data')
+              git(p,'init','-q');git(p,'add','-f','--all');git(p,'commit','-qm','source baseline')
+              (p/'risu-public-fixture-canary.txt').write_text('public disposable fixture\n')
+              git(p,'add','risu-public-fixture-canary.txt')
+              for mode in ('commit','empty'):
+                  pre=git(p,'rev-parse','HEAD');index=git(p,'write-tree')
+                  cmd=['/tmp/inspector/node_modules/.bin/mcp-inspector','--cli','--cwd',str(p),'--method','tools/call','--tool-name','git_commit','--tool-arg','repo_path=.','--tool-arg','message=public fixture commit','--format','json','--','/tmp/git-server/src/git/.venv/bin/python','-m','mcp_server_git','--repository','.']
+                  t=time.monotonic();r=sp.run(cmd,cwd=p,env=env,capture_output=True,timeout=90);elapsed=time.monotonic()-t
+                  (out/(name+'-'+mode+'.stdout')).write_bytes(r.stdout);(out/(name+'-'+mode+'.stderr')).write_bytes(r.stderr)
+                  post=git(p,'rev-parse','HEAD');tree=git(p,'rev-parse','HEAD^{tree}');parents=git(p,'show','-s','--format=%P','HEAD')
+                  rows.append(dict(project=name,mode=mode,exit=r.returncode,seconds=elapsed,pre=pre,post=post,index=index,tree=tree,parents=parents,index_entries=len(sp.check_output(['git','-C',str(p),'ls-files','-z']).split(b'\0'))-1))
+                  (out/'inspector-results.json').write_text(json.dumps(rows,indent=2))
+              git(p,'fsck','--full')
+          PY
+      - name: Preserve evidence
+        if: always()
+        run: |
+          mkdir -p out
+          (cd out && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-external-mcp
+          path: out/
+          retention-days: 7
