@@ -1,0 +1,18 @@
+{
+  "schema": "risu.task-request.v1",
+  "offline": true,
+  "plan": {
+    "file": "plan.json",
+    "sha256": "4444444444444444444444444444444444444444444444444444444444444444"
+  },
+  "repo": "repo",
+  "commit": "5555555555555555555555555555555555555555",
+  "bindings": [
+    {
+      "slot": 1,
+      "receipt_file": "receipt.json",
+      "archive_file": "artifact.zip",
+      "comparison_file": "comparison.db"
+    }
+  ]
+}

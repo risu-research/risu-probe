@@ -1,0 +1,7 @@
+# Local use and issue reporting
+
+Use the beta on trusted local repositories and stable files. It is an offline read-only reviewer, not a sandbox for hostile repositories or a live execution service. The Linux supervisor bounds time, output and per-process resources and cleans up observed process groups; escaped groups, aggregate memory/CPU, concurrent filesystem changes, parent SIGKILL and uninterruptible kernel operations are outside the guarantee. There is no atomic snapshot across files. A supplied record and its pin do not authenticate a provider. Separate expected records from incoming evidence; do not calculate replacement pins from incoming files merely to obtain MATCH.
+
+Keep requests, receipts and `--record` outputs private. Default reports omit raw paths, record identifiers and digests, but their counts and statuses can still disclose project properties. The program does not collect telemetry or require credentials. Do not publish raw input files, identifiers, project content or private output in issue reports. Reproduce issues using synthetic data and report version, environment, exit, status and expected result. For security issues, use the repository's private vulnerability reporting if enabled, or arrange a private disclosure channel before sending details. No guaranteed response time.
+
+Qualified on Linux x86_64 CPython 3.13.5 with SQLite 3.46.1 and Git 2.47.3; other platforms and hostile repositories have not been qualified. See FORMAT for bounds. Apache-2.0.

@@ -1,0 +1,20 @@
+{
+  "offline": true,
+  "target": {
+    "repository_id": 101,
+    "run_id": 202,
+    "artifact_id": 303
+  },
+  "receipt": {
+    "file": "receipt.json",
+    "sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+  },
+  "archive": {
+    "file": "artifact.zip",
+    "sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+  },
+  "member": {
+    "path": "data/coverage.db",
+    "comparison_file": "comparison.db"
+  }
+}
